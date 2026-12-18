@@ -1,0 +1,52 @@
+#!/bin/bash
+# One-time setup on a new server. Receives the dedicated Actions public key on stdin.
+set -euo pipefail
+umask 077
+read -r key_type key_data _
+[[ $key_type == ssh-ed25519 && $key_data =~ ^[a-zA-Z0-9+/=]+$ ]]
+for path in /var/lib/plane-vps /var/backups/plane-vps /var/lib/plane-ci /etc/sudoers.d/plane-vps; do
+    if [[ -e $path ]]; then echo "Existing $path, refusing initialization"; exit 1; fi
+done
+if id plane-ci 2>/dev/null; then exit 1; fi
+for v in plane-prod_pgdata plane-prod_uploads; do
+    if docker volume inspect "$v" >/dev/null 2>&1; then exit 1; fi
+done
+install -d -m 700 /var/lib/plane-vps/{prod,stage} /var/backups/plane-vps
+for name in prod stage; do
+    port=18081
+    domain=localhost
+    if [[ $name == stage ]]; then port=18080; domain=127.0.0.1; fi
+    {
+        echo "PLANE_PORT=$port"
+        echo "APP_DOMAIN=$domain"
+        echo "WEB_URL=http://$domain:$port"
+        echo "CORS_ALLOWED_ORIGINS=http://$domain:$port"
+        echo 'SITE_ADDRESS=:80'
+        echo "CERT_EMAIL="
+        echo "CERT_ACME_DNS="
+        echo "CERT_ACME_CA=https://acme-v02.api.letsencrypt.org/directory"
+        echo 'TRUSTED_PROXIES=127.0.0.1/32'
+        echo 'NUM_PROXIES=1'
+        echo 'POSTGRES_USER=plane'
+        echo 'POSTGRES_DB=plane'
+        echo 'AWS_S3_BUCKET_NAME=uploads'
+        echo 'AWS_REGION=us-east-1'
+        echo 'RABBITMQ_USER=plane'
+        echo 'RABBITMQ_VHOST=plane'
+        echo "AWS_ACCESS_KEY_ID=$(openssl rand -hex 10)"
+        for secret in POSTGRES_PASSWORD RABBITMQ_PASSWORD AWS_SECRET_ACCESS_KEY SECRET_KEY LIVE_SERVER_SECRET_KEY; do
+            echo "$secret=$(openssl rand -hex 32)"
+        done
+    } > /var/lib/plane-vps/$name/plane.env
+done
+openssl rand -hex 32 > /var/lib/plane-vps/restic.key
+restic -r /var/backups/plane-vps -p /var/lib/plane-vps/restic.key init
+docker volume create plane-prod_pgdata
+docker volume create plane-prod_uploads
+useradd -r -d /var/lib/plane-ci -s /bin/sh plane-ci
+install -d -o root -g root -m 755 /var/lib/plane-ci{,/.ssh}
+printf 'restrict,command="/usr/bin/sudo -n /opt/plane-vps/dispatch" %s %s plane-vps-actions\n' "$key_type" "$key_data" > /var/lib/plane-ci/.ssh/authorized_keys
+chmod 644 /var/lib/plane-ci/.ssh/authorized_keys
+echo 'plane-ci ALL=(root) NOPASSWD: /opt/plane-vps/dispatch ""' > /etc/sudoers.d/plane-vps
+chmod 440 /etc/sudoers.d/plane-vps
+visudo -cf /etc/sudoers.d/plane-vps

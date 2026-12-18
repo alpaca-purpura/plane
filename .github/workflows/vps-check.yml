@@ -1,0 +1,38 @@
+name: Check Plane operations
+
+on:
+  pull_request:
+    branches: [preview]
+    paths: ["deployments/vps/**", "deployments/cli/community/docker-compose.yml"]
+  push:
+    branches: [preview]
+    paths: ["deployments/vps/**", "deployments/cli/community/docker-compose.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s deployments/vps -v
+      - run: shellcheck deployments/vps/{dispatch,initialize,laptop-copy}
+      - name: Validate Compose files with placeholder settings
+        env:
+          PLANE_PORT: "18081"
+          WEB_IMAGE: web
+          ADMIN_IMAGE: admin
+          SPACE_IMAGE: space
+          LIVE_IMAGE: live
+          PROXY_IMAGE: proxy
+          BACKEND_IMAGE: backend
+        run: |
+          base=(docker compose --env-file deployments/cli/community/variables.env
+                -f deployments/cli/community/docker-compose.yml -f deployments/vps/compose.yml)
+          "${base[@]}" --profile migration config --quiet
+          "${base[@]}" -f deployments/vps/production.yml --profile migration config --quiet
+          "${base[@]}" -f deployments/vps/drill.yml config --quiet

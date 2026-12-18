@@ -1,0 +1,30 @@
+#!/bin/bash
+# A forced SSH command. Never accept shell arguments, paths, or environment files from CI.
+set -euo pipefail
+umask 077
+IFS= read -r action
+IFS= read -r sha
+IFS= read -r token
+case "$action" in
+    stage|promote) [[ $sha =~ ^[a-f0-9]{40}$ ]] ;;
+    backup|stop-stage|rollback|status) [[ -z $sha ]] ;;
+    *) exit 1 ;;
+esac
+if [[ $action == stage ]]; then
+    [[ -n $token && ${#token} -le 4096 ]]
+else
+    [[ -z $token ]]
+fi
+# The transient unit finishes even when GitHub disconnects during a migration.
+request=$(mktemp /run/plane-request.XXXXXXXX)
+trap 'unlink "$request"' EXIT
+printf '%s\n' "$token" > "$request"
+unit="plane-job-${request##*.}"
+echo "Starting $action $sha ($unit)"
+systemd-run --collect --wait --quiet --unit="$unit" /usr/bin/python3 -u /opt/plane-vps/manage.py "$action" "$sha" "$request"
+echo "Completed $action $sha"
+for env in stage prod; do
+    if [[ -f /var/lib/plane-vps/$env/active.env ]]; then
+        grep '^RELEASE=' "/var/lib/plane-vps/$env/active.env" | sed "s/^/$env /"
+    fi
+done

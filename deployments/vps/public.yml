@@ -1,0 +1,19 @@
+# Enable only after the admin account and DNS have been verified.
+networks:
+  gateway:
+    external: true
+    name: web_gateway
+services:
+  proxy:
+    networks: [default, gateway]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: web_gateway
+      traefik.http.services.plane-vps.loadbalancer.server.port: "80"
+      traefik.http.routers.plane-vps.rule: "Host(`${APP_DOMAIN:?Missing domain}`)"
+      traefik.http.routers.plane-vps.entrypoints: websecure
+      traefik.http.routers.plane-vps.tls.certresolver: letsencrypt
+      traefik.http.routers.plane-vps-http.rule: "Host(`${APP_DOMAIN:?Missing domain}`)"
+      traefik.http.routers.plane-vps-http.entrypoints: web
+      traefik.http.routers.plane-vps-http.middlewares: plane-vps-https
+      traefik.http.middlewares.plane-vps-https.redirectscheme.scheme: https

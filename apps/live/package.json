@@ -32,6 +32,7 @@
     "@hocuspocus/extension-logger": "catalog:",
     "@hocuspocus/extension-redis": "catalog:",
     "@hocuspocus/server": "catalog:",
+    "@img/sharp-wasm32": "catalog:",
     "@plane/decorators": "workspace:*",
     "@plane/editor": "workspace:*",
     "@plane/logger": "workspace:*",

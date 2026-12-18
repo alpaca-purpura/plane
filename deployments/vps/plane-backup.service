@@ -1,0 +1,13 @@
+[Unit]
+Description=Capture a consistent encrypted Plane backup
+After=docker.service network-online.target
+Requires=docker.service
+StartLimitIntervalSec=7200
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -u /opt/plane-vps/manage.py backup
+Restart=on-failure
+RestartSec=15min
+TimeoutStartSec=infinity

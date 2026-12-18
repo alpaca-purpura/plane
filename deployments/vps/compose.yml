@@ -1,0 +1,85 @@
+# Layer on top of deployments/cli/community/docker-compose.yml.
+x-limits: &limits
+  cpus: 1.0
+  mem_limit: 512m
+  logging:
+    driver: local
+    options: {max-size: "10m", max-file: "3"}
+  labels: {traefik.enable: "false"}
+
+x-backend: &backend
+  <<: *limits
+  image: ${BACKEND_IMAGE:?Missing backend image}
+  mem_limit: 1024m
+  stop_grace_period: 60s
+
+services:
+  api:
+    <<: *backend
+    environment:
+      ENABLE_SIGNUP: "0"
+      ENABLE_MAGIC_LINK_LOGIN: "0"
+  worker:
+    <<: *backend
+    command: ["celery", "-A", "plane", "worker", "-l", "info", "--concurrency=2"]
+  beat-worker:
+    <<: *backend
+    command: ["celery", "-A", "plane", "beat", "-l", "info"]
+  migrator:
+    <<: *backend
+    profiles: ["migration"]
+    deploy:
+      restart_policy: {condition: none}
+  web:
+    <<: *limits
+    image: ${WEB_IMAGE:?Missing web image}
+  space:
+    <<: *limits
+    image: ${SPACE_IMAGE:?Missing space image}
+  live:
+    <<: *limits
+    image: ${LIVE_IMAGE:?Missing live image}
+    stop_grace_period: 40s
+  admin:
+    <<: *limits
+    image: ${ADMIN_IMAGE:?Missing admin image}
+  proxy:
+    <<: *limits
+    image: ${PROXY_IMAGE:?Missing proxy image}
+    ports: !override
+      - "127.0.0.1:${PLANE_PORT:?Missing port}:80"
+  plane-db:
+    <<: *limits
+    image: postgres:15-alpine@sha256:9b8a3e9df409af98166c2faa940273f65a7a09fe4d5639c12027106aaaf3f8c1
+    command: ["postgres", "-c", "max_connections=150"]
+    mem_limit: 1536m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 4s
+      retries: 24
+  plane-redis:
+    <<: *limits
+    image: valkey/valkey:7.2.11-alpine@sha256:10328d00120dc14fbc87b2ed61b7677ddbb0d011e705361b4788329a0ec69a93
+  plane-mq:
+    <<: *limits
+    image: rabbitmq:3.13.6-management-alpine@sha256:611107e29cce05c2acd968325d5dcbde7e2fee404970f1ead75fdb22be2821b3
+    hostname: plane-mq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 8s
+      retries: 15
+  plane-minio:
+    # Use the static binary directly. The image shell requires x86-64-v2.
+    entrypoint: ["/usr/bin/silo"]
+    environment:
+      HOME: /tmp
+    healthcheck:
+      test: ["CMD", "/usr/bin/silo", "healthcheck", "ready"]
+      interval: 5s
+      timeout: 6s
+      retries: 18
+    <<: *limits
+    image: pgsty/silo:RELEASE.2026-09-16T00-00-00Z@sha256:635197cb9f36d01bee221d34d1c7d7960f6a95c48b0b6c01d99cd13bdae51a46
+    mem_limit: 1024m

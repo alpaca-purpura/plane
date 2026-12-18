@@ -1,0 +1,7 @@
+volumes:
+  pgdata:
+    external: true
+    name: plane-prod_pgdata
+  uploads:
+    external: true
+    name: plane-prod_uploads

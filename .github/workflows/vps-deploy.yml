@@ -1,6 +1,8 @@
 name: Deploy Plane VPS
 
 on:
+  schedule:
+    - cron: "37 9 * * *" # Verify the daily backup at 04:37 Lima time.
   workflow_run:
     workflows: ["Plane VPS images"]
     branches: [preview]
@@ -31,7 +33,8 @@ jobs:
     if: >-
       github.repository == 'alpaca-purpura/plane' &&
       github.ref == 'refs/heads/preview' &&
-      ((github.event_name == 'workflow_dispatch' && github.actor == 'alpacapurpura') ||
+      (github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && github.actor == 'alpacapurpura') ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.head_branch == 'preview' &&
@@ -42,7 +45,7 @@ jobs:
     steps:
       - name: Check release and call the restricted VPS command
         env:
-          OPERATION: ${{ inputs.operation || 'stage' }}
+          OPERATION: ${{ inputs.operation || (github.event_name == 'schedule' && 'status') || 'stage' }}
           RELEASE: ${{ inputs.release || github.event.workflow_run.head_sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DEPLOY_KEY: ${{ secrets.PLANE_SSH_KEY }}

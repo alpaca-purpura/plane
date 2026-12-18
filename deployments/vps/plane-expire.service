@@ -1,0 +1,8 @@
+[Unit]
+Description=Stop expired Plane staging
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -u /opt/plane-vps/manage.py expire
+TimeoutStartSec=infinity

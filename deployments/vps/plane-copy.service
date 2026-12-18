@@ -1,0 +1,7 @@
+[Unit]
+Description=Pull and verify the encrypted Plane backup from the VPS
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/share/plane-recovery/laptop-copy
+TimeoutStartSec=1h

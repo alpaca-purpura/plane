@@ -1,0 +1,10 @@
+[Unit]
+Description=Fetch the latest Plane backup while logged in
+
+[Timer]
+OnStartupSec=5min
+OnCalendar=*-*-* 00/2:17:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

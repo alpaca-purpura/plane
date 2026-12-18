@@ -1,0 +1,50 @@
+#!/bin/bash
+# Fetch only encrypted restic packs. The source has a bounded retention policy.
+set -euo pipefail
+umask 077
+base="$HOME/.local/share/plane-recovery"
+cfg="$HOME/.config/plane-recovery"
+cd "$base"
+exec 9>copy.lock
+flock -n 9
+ssh_cmd=(ssh -F "$cfg/ssh.conf" plane-vps)
+stamp=$("${ssh_cmd[@]}" 'cat /var/lib/plane-vps/last-backup')
+[[ $stamp =~ ^[0-9]+$ ]]
+if [[ $(( $(date +%s) - stamp )) -gt 100800 ]]; then
+    echo "The VPS backup is over 28 hours old" >&2
+    exit 1
+fi
+if [[ -f fetched && -d current && $(cat fetched) == "$stamp" ]]; then exit 0; fi
+bytes=$("${ssh_cmd[@]}" 'du -sb /var/backups/plane-vps | cut -f1')
+[[ $bytes =~ ^[0-9]+$ ]]
+# Do not fill the laptop disk. Leave 10 GiB free and cap this mirror at 5 GiB.
+if (( bytes > 5*1024**3 || bytes + 10*1024**3 > $(df -B1 --output=avail . | tail -1) )); then
+    echo "Copy exceeds the laptop storage budget" >&2
+    exit 1
+fi
+if [[ ! -d current && -d previous ]]; then mv previous current; fi
+mkdir -p incoming
+args=()
+if [[ -d current ]]; then args+=(--link-dest="$base/current"); fi
+rsync -rt --delete-delay --exclude=/locks/ "${args[@]}" -e "ssh -F $cfg/ssh.conf" \
+    --rsync-path="flock -s /var/lib/plane-vps/operation.lock rsync" \
+    plane-vps:/var/backups/plane-vps/ incoming/
+export RESTIC_PASSWORD_FILE="$cfg/restic.key"
+export RESTIC_REPOSITORY="$base/incoming"
+./restic snapshots --json | python3 -c 'import json, sys
+if not any(s.get("hostname") == "plane-prod" for s in json.load(sys.stdin)): sys.exit(1)'
+./restic check --read-data
+# Rotate only after verifying the new copy. An interrupted sync leaves current intact.
+python3 - <<'PY'
+import shutil
+from pathlib import Path
+
+if Path("previous").is_dir():
+    shutil.rmtree("previous")
+if Path("current").exists():
+    Path("current").rename("previous")
+Path("incoming").rename("current")
+if Path("previous").is_dir():
+    shutil.rmtree("previous")
+PY
+echo "$stamp" > fetched
