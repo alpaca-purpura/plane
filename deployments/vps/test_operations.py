@@ -28,6 +28,36 @@ class OperationsTest(unittest.TestCase):
         override.start()
         self.addCleanup(override.stop)
 
+    def test_first_health_check_uses_candidate_and_checks_live(self):
+        (self.stage / "plane.env").write_text("PLANE_PORT=18080")
+        responses = [
+            io.BytesIO(b'{"instance":{"id":"ready"}}'),
+            io.BytesIO(b'{"status":"OK"}'),
+            io.BytesIO(),
+        ]
+        responses[-1].status = 200
+        with (
+            patch.object(
+                manage.urllib.request, "urlopen", side_effect=responses
+            ) as request,
+            patch.object(manage, "compose") as compose,
+        ):
+            compose.return_value.stdout = " ".join(manage.APP + manage.DATA).encode()
+            manage.health(self.stage, "candidate.env")
+            self.assertEqual(compose.call_args.kwargs["release"], "candidate.env")
+            self.assertEqual(
+                request.call_args_list[1].args[0], "http://127.0.0.1:18080/live/health/"
+            )
+
+    def test_production_never_uses_staging_storage(self):
+        with patch.object(manage, "run") as run:
+            manage.compose(self.stage, "config")
+            self.assertNotIn(manage.ROOT / "production.yml", run.call_args.args)
+            manage.compose(self.prod, "config")
+            self.assertIn(manage.ROOT / "production.yml", run.call_args.args)
+            self.assertNotIn(manage.ROOT / "public.yml", run.call_args.args)
+            self.assertNotIn(self.stage / "plane.env", run.call_args.args)
+
     def test_wrong_sha_does_not_touch_production(self):
         (self.stage / "passed").write_text("1" * 40)
         with (

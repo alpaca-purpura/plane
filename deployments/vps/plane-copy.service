@@ -5,3 +5,4 @@ Description=Pull and verify the encrypted Plane backup from the VPS
 Type=oneshot
 ExecStart=%h/.local/share/plane-recovery/laptop-copy
 TimeoutStartSec=1h
+ExecStopPost=-/bin/sh -c 'if ! find "%h/.local/share/plane-recovery/fetched" -mmin -1560 -print 2>/dev/null | grep -q .; then notify-send "Plane backup" "No verified laptop copy in 26 hours. Check the SSH connection and the plane-copy service."; fi'

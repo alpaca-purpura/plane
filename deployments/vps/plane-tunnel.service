@@ -1,0 +1,11 @@
+[Unit]
+Description=Private SSH connections for Plane production and staging
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/ssh -F %h/.config/plane-recovery/ssh.conf -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18081:127.0.0.1:18081 -L 127.0.0.1:18080:127.0.0.1:18080 plane-vps
+Restart=always
+RestartSec=30s
+
+[Install]
+WantedBy=default.target
