@@ -1,0 +1,71 @@
+name: Deploy Plane VPS
+
+on:
+  workflow_run:
+    workflows: ["Plane VPS images"]
+    branches: [preview]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: VPS operation
+        type: choice
+        required: true
+        options: [stage, promote, stop-stage, backup, rollback, status]
+      release:
+        description: Full image build commit SHA (required for stage and promote)
+        type: string
+        required: false
+
+permissions:
+  actions: read
+  packages: read
+  contents: read
+
+concurrency:
+  group: plane-vps
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.repository == 'alpaca-purpura/plane' &&
+      github.ref == 'refs/heads/preview' &&
+      ((github.event_name == 'workflow_dispatch' && github.actor == 'alpacapurpura') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'preview' &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')))
+    runs-on: ubuntu-24.04
+    environment: plane-vps
+    timeout-minutes: 30
+    steps:
+      - name: Check release and call the restricted VPS command
+        env:
+          OPERATION: ${{ inputs.operation || 'stage' }}
+          RELEASE: ${{ inputs.release || github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEPLOY_KEY: ${{ secrets.PLANE_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.PLANE_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.PLANE_HOST }}
+        run: |
+          set -euo pipefail
+          case "$OPERATION" in
+            stage|promote)
+              [[ $RELEASE =~ ^[0-9a-f]{40}$ ]] || { echo "Provide a full image build commit SHA"; exit 1; }
+              count=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/vps-build.yml/runs?branch=preview&head_sha=$RELEASE&status=success" --jq '.total_count')
+              ((count > 0)) || { echo "No successful preview image build found"; exit 1; }
+              ;;
+            backup|stop-stage|rollback|status) RELEASE= ;;
+            *) exit 1 ;;
+          esac
+          umask 077
+          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/plane-key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/plane-hosts"
+          token=
+          if [[ $OPERATION == stage ]]; then token=$GH_TOKEN; fi
+          printf '%s\n%s\n%s\n' "$OPERATION" "$RELEASE" "$token" |
+            ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
+              -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/plane-hosts" \
+              -i "$RUNNER_TEMP/plane-key" -p 22022 "plane-ci@$DEPLOY_HOST"
+          echo "Completed $OPERATION $RELEASE" >> "$GITHUB_STEP_SUMMARY"
